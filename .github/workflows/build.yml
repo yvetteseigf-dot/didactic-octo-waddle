@@ -24,29 +24,39 @@ jobs:
         with:
           gradle-version: '9.2.1'
 
+      - name: Extract project ZIP
+        shell: bash
+        run: |
+          ZIP=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No project ZIP found!"
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -q "$ZIP" -d extracted
+
+          echo "Extracted project files:"
+          find extracted -maxdepth 4 -type f | head -100
+
       - name: Locate Gradle project
         id: project
         shell: bash
         run: |
-          echo "Repository files:"
-          ls -la
-
-          SETTINGS=$(find . -type f \
+          SETTINGS=$(find extracted -type f \
             \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -not -path './.git/*' \
             -print -quit)
 
           if [ -n "$SETTINGS" ]; then
             PROJECT_DIR=$(dirname "$SETTINGS")
           else
-            BUILD=$(find . -type f \
+            BUILD=$(find extracted -type f \
               \( -name build.gradle -o -name build.gradle.kts \) \
-              -not -path './.git/*' \
               -print -quit)
 
             if [ -z "$BUILD" ]; then
-              echo "ERROR: No Gradle project found!"
-              find . -maxdepth 4 -type f | head -200
+              echo "ERROR: ZIP does not contain a Gradle project!"
               exit 1
             fi
 
@@ -62,28 +72,24 @@ jobs:
           gradle -p "${{ steps.project.outputs.dir }}" clean build --no-daemon
 
       - name: Find built JAR
-        id: jar
         shell: bash
         run: |
           PROJECT="${{ steps.project.outputs.dir }}"
 
-          JAR=$(find "$PROJECT/build/libs" \
-            -maxdepth 1 -type f -name '*.jar' \
+          JAR=$(find "$PROJECT/build/libs" -maxdepth 1 \
+            -type f -name '*.jar' \
             ! -name '*-sources.jar' \
             ! -name '*-javadoc.jar' \
-            ! -name '*-dev.jar' \
-            | head -n 1)
+            ! -name '*-dev.jar' | head -n 1)
 
           if [ -z "$JAR" ]; then
-            echo "ERROR: No final JAR found!"
+            echo "ERROR: No built JAR found!"
             ls -lah "$PROJECT/build/libs" || true
             exit 1
           fi
 
           mkdir -p output
           cp "$JAR" output/phantom-client-1.21.11.jar
-
-          echo "JAR=$JAR"
 
       - name: Verify JAR
         run: |
